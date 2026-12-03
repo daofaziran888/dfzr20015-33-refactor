@@ -1,37 +1,35 @@
 /**
  * 跨模块业务规则
- * 
+ *
  * 核心工作流：地块 → 播种 → 巡检 → 病虫害/施肥/灌溉 → 生长监测 → 收割测产 → 报告
+ *
+ * 「发生程度 → 等级 / 威胁 / 建议」的规则组织已收拢到
+ * `./assessment-basis`（唯一真相源，带规则版本与可核对依据）；
+ * 本文件继续原样转出 `recommendTreatment` / `threatLevel` / `PestSeverity`，
+ * 既有调用与测试的输出行为保持不变。
  */
-
-// 病虫害发生程度分级
-export type PestSeverity = '轻度' | '中度' | '重度'
-
-// 发生程度 → 推荐处理
-const SEVERITY_TREATMENT_MAP: Record<PestSeverity, string[]> = {
-  '轻度': ['物理防治', '生物防治'],
-  '中度': ['低毒化学药剂', '生物农药'],
-  '重度': ['高效化学药剂', '应急处理', '隔离处理'],
-}
-
-/**
- * 根据病虫害发生程度推荐植保措施
- * 病虫害模块 (pest) -> 植保措施模块 (treatment)
- */
-export function recommendTreatment(severity: PestSeverity): string[] {
-  return SEVERITY_TREATMENT_MAP[severity] ?? []
-}
-
-/**
- * 威胁等级评估：结合病虫种类和发生程度
- */
-export function threatLevel(pestType: string, severity: PestSeverity): '低' | '中' | '高' | '紧急' {
-  const highRiskTypes = ['稻飞虱', '螟虫', '稻瘟病', '锈病', '白粉病', '根腐病']
-  const isHighRisk = highRiskTypes.some((t) => pestType.includes(t))
-  if (severity === '重度') return isHighRisk ? '紧急' : '高'
-  if (severity === '中度') return isHighRisk ? '高' : '中'
-  return '低'
-}
+export {
+  PEST_SEVERITIES,
+  ASSESSMENT_RULE_VERSION,
+  SEVERITY_RULES,
+  recommendTreatment,
+  threatLevel,
+  normalizeSeverity,
+  getSeverityRule,
+  assessPest,
+  resolveAssessmentBasis,
+  verifyAssessmentBasis,
+  basisLabel,
+} from './assessment-basis'
+export type {
+  PestSeverity,
+  ThreatLevel,
+  SeverityRule,
+  AssessmentBasis,
+  PestAssessment,
+  BasisSourceRef,
+  BasisVerification,
+} from './assessment-basis'
 
 /**
  * 收割测产：实际亩产与理论亩产比较

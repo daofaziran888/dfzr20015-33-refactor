@@ -1,6 +1,19 @@
 import type { EntryRow } from '@/data/types'
-import { recommendTreatment, threatLevel } from '@/services/business-rules'
-import type { PestSeverity } from '@/services/business-rules'
+import { assessPest, resolveAssessmentBasis, verifyAssessmentBasis } from '@/services/assessment-basis'
+import type { AssessmentBasis } from '@/services/assessment-basis'
+
+// 病情评估依据统一从规则组织转出，病虫害模块与跨模块规则核对的是同一套依据。
+export {
+  assessPest,
+  resolveAssessmentBasis,
+  verifyAssessmentBasis,
+  recommendTreatment,
+  threatLevel,
+  ASSESSMENT_RULE_VERSION,
+  SEVERITY_RULES,
+  PEST_SEVERITIES,
+} from '@/services/assessment-basis'
+export type { AssessmentBasis, PestSeverity, PestAssessment, BasisVerification } from '@/services/assessment-basis'
 
 export const MODULE = 'pest'
 export const ENTITY = '虫害记录'
@@ -25,20 +38,37 @@ export function actionTarget(action: string): string | undefined {
 }
 
 /**
- * 病虫害→植保联动：上报警情后自动推荐防治措施
+ * 病虫害→植保联动：根据记录实际采用的病情评估依据返回威胁等级与推荐措施。
+ *
+ * 重构要点：等级与建议都来自统一规则 `assessPest` 的同一条 SeverityRule，
+ * 并附带可核对的 `basis`（含规则版本与依据编号）。
+ * 没有有效发生程度的历史记录返回 `valid: false`、空建议，
+ * 不再把缺失程度默认成「轻度」重新确认。
  */
 export function getTreatmentRecommendation(values: Record<string, string>): {
   threat: string
   severity: string
   recommendations: string[]
+  valid: boolean
+  basis: AssessmentBasis
 } {
-  const severity = (values['发生程度'] ?? '轻度') as PestSeverity
-  const pestType = values['病虫种类'] ?? ''
+  const assessment = assessPest({
+    pestType: values['病虫种类'] ?? '',
+    occurrenceDegree: values['发生程度'] ?? '',
+  })
+  const basis = resolveAssessmentBasis(values as Record<string, unknown>)
   return {
-    threat: threatLevel(pestType, severity),
-    severity,
-    recommendations: recommendTreatment(severity),
+    threat: assessment.threat ?? '',
+    severity: assessment.severity ?? '',
+    recommendations: assessment.recommendations,
+    valid: assessment.valid,
+    basis,
   }
+}
+
+/** 直接核对一条病虫害记录实际采用的评估依据（两处核对入口之一） */
+export function inspectAssessmentBasis(row: EntryRow | Record<string, string>): ReturnType<typeof verifyAssessmentBasis> {
+  return verifyAssessmentBasis(resolveAssessmentBasis(row as Record<string, unknown>))
 }
 
 export function domainSnapshot(rows: EntryRow[]) {

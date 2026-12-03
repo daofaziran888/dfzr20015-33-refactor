@@ -71,6 +71,57 @@ npm run build
   `frontend/src/domain/<模块>.ts`，共享页面不写业务判断。
 - 想回到初始数据：清掉浏览器里 `field-patrol:entries` 这一项，或调用 `resetModule(模块)`。
 
+## 病情评估依据 → 植保建议（统一规则组织）
+
+「发生程度」的解释原先分散在病虫害域与跨模块规则两处，现已收拢到唯一真相源
+`frontend/src/services/assessment-basis.ts`：
+
+- `SEVERITY_RULES` 把等级、解释、建议文本放在同一条规则里（规则版本
+  `pest-degree-basis@1.0`），`recommendTreatment` / `threatLevel` /
+  `assessPest` / `resolveAssessmentBasis` / `verifyAssessmentBasis` 都从这里出；
+  `services/business-rules.ts` 与 `domain/pest.ts` 只做转出与适配，轻/中/重的
+  分级、威胁与建议文本与重构前逐字一致（见 `src/__tests__/business-rules.test.ts`、
+  `assessment-basis.test.ts`）。
+- 每条病虫害记录可解析出可核对、可快照的 `AssessmentBasis`（含依据编号、规则版本、
+  等级、威胁、同源建议、来源记录）。没有有效发生程度（缺失/空串/历史非法值）的
+  记录 `valid:false`、建议为空，列表仍原样可读，但**不会**被默认成一笔重新确认的
+  轻度评估，也不能发起领用。
+- 核对入口有两处：病虫害页（`/pest`）的「病情评估依据核对」面板逐行复算；
+  植保页（`/treatment`）领用单与任务保存依据快照并可再次复算。
+
+## 植保领用 / 执行回执 / 撤回交割闭环
+
+跨模块工作流位于：
+
+- `src/domain/protection.ts`：类型与纯状态规则（领用展开任务、执行凭据、回执、
+  撤回冲突案、撤回交割、可办清单选择器）；
+- `src/data/protection-store.ts`：独立 localStorage 键
+  `field-patrol:protection-workflow` 持久化，`reopenProtectionState()` 清缓存重读，
+  用于模拟手机休眠重开；设备标识存 `field-patrol:device-id`；
+- `src/services/protection-service.ts`（桶导出 `services/protection-workflow.ts`）：
+  编排落盘并复用 `local-service` 的 pest 撤回流转；
+- 界面组件 `src/components/PestAssessmentPanel.vue`、
+  `src/components/ProtectionPanel.vue`，由 `WorkbenchView.vue` 在 `/pest`、
+  `/treatment` 挂载；病虫害页通用表格的「撤回记录」会同时登记撤回冲突案。
+
+业务约定与验收脚本（`src/__tests__/protection-workflow.test.ts`、
+`workflow-panel.test.ts` 覆盖同一剧本的服务层与 DOM 点击）：
+
+1. 先用轻/重输入核对原有处置（稻飞虱重度＝紧急＋高效化学药剂/应急处理/隔离处理；
+   轻度＝低＋物理防治/生物防治）。
+2. 用重度稻飞虱样本（种子 `PEST-0002`）「发起领用」，领用单与每个任务都快照当时的
+   病情评估依据，三条同源建议各成一个可办任务。
+3. 现场施用后点「执行确认」：执行凭据（`EX-xxxx`）立即在本机**正式登记**，
+   回执状态为「待回执」；回执未到不影响凭据。
+4. 休眠重开（刷新页面或面板上的「休眠重开（恢复本机现场）」）后，凭据与状态从
+   localStorage 恢复，可「续接执行凭据」，已实际完成的处置可「登记回执 / 补登历史回执」。
+5. 同一手机在评估页「撤回记录」原评估：pest 记录置「已撤回」，同时生成待交割的
+   撤回冲突案（快照在途执行与未执行任务）。重开后：未执行任务立即退出可办集合
+   （来源评估已撤回的派生口径），已执行凭据不受撤回影响。
+6. 在植保页（或评估页）单独「办理撤回交割」：已执行任务记「执行保留」，凭据与原
+   依据快照保留、可按原依据回查复算；未执行任务置「已退出」并写明交割原因。
+   已撤回评估不能再作为领用依据；未执行任务不能登记回执或再次确认执行。
+
 ## 工作台使用
 
 移动入口 /desk/index.html。使用 HTTPS 或 localhost 首次在线打开。草稿存于 localStorage，确认的日志存于 IndexedDB。支持定位、离线重开及 JSON 导出，数据按设备及站点保留。

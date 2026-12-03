@@ -37,6 +37,12 @@
       <button class="btn ghost" data-testid="reset" type="button" @click="resetFilters">重置条件</button>
     </form>
 
+    <!-- 病虫害记录页：统一病情评估依据核对（含撤回交割入口） -->
+    <PestAssessmentPanel v-if="meta.key === 'pest'" />
+
+    <!-- 植保措施页：领用 → 执行确认/回执 → 撤回冲突交割工作流 -->
+    <ProtectionPanel v-if="meta.key === 'treatment'" />
+
     <div class="table-scroll"><table class="data-table">
       <thead>
         <tr>
@@ -94,7 +100,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import {
   createEntry,
@@ -104,6 +110,9 @@ import {
   runAction as applyAction,
 } from '@/api/local-service'
 import type { EntryRow } from '@/data/types'
+import PestAssessmentPanel from '@/components/PestAssessmentPanel.vue'
+import ProtectionPanel from '@/components/ProtectionPanel.vue'
+import { PROTECTION_CHANGED_EVENT, withdrawPestAssessment } from '@/services/protection-service'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
@@ -168,8 +177,17 @@ async function submitCreate() {
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
   try {
-    const result = await applyAction(meta.key, Number(row.id), action)
-    if (!result.ok) throw new Error(result.message)
+    // 病虫害评估页的「撤回记录」是跨模块冲突入口：除流转 pest 状态外，
+    // 还要登记植保在途执行冲突案，供植保页单独办理撤回交割。
+    if (meta.key === 'pest' && action === '撤回记录') {
+      const result = withdrawPestAssessment(Number(row.id), {
+        operator: String(row['负责人'] ?? '植保人员'),
+      })
+      if (!result.ok) throw new Error(result.message)
+    } else {
+      const result = await applyAction(meta.key, Number(row.id), action)
+      if (!result.ok) throw new Error(result.message)
+    }
     await reload()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
@@ -190,5 +208,16 @@ async function reload() {
   }
 }
 
-onMounted(reload)
+function onWorkflowChanged() {
+  void reload()
+}
+
+onMounted(() => {
+  void reload()
+  window.addEventListener(PROTECTION_CHANGED_EVENT, onWorkflowChanged)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener(PROTECTION_CHANGED_EVENT, onWorkflowChanged)
+})
 </script>
